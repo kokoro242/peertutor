@@ -1,0 +1,270 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "PeerTutor user account (student, parent, or admin) with package credits balance.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "full_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "account_type": { "type": "string", "enum": ["student", "parent", "admin"] },
+        "school_name": { "type": "string", "maxLength": 160 },
+        "class_name": { "type": "string", "maxLength": 40 },
+        "province": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "is_mentor": { "type": "boolean" },
+        "package_credits": { "type": "integer" },
+        "last_refunded_booking_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "full_name", "email", "account_type", "school_name", "class_name", "phone", "is_mentor", "package_credits"]
+    },
+    "Topic": {
+      "title": "Topic",
+      "description": "High-school lesson topic selectable for 60-minute 1-on-1 Zoom tutoring.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subject": { "type": "string", "enum": ["Toán", "Lý", "Hóa", "Tiếng Anh", "Ngữ văn"] },
+        "grade_level": { "type": "integer", "enum": [10, 11, 12] },
+        "topic_name": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "subject", "grade_level", "topic_name", "description"]
+    },
+    "MentorProfile": {
+      "title": "MentorProfile",
+      "description": "Peer mentor profile with Zalo contact, Zoom room link, credentials proof, and approval status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "user_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "full_name": { "type": "string", "maxLength": 120 },
+        "school_name": { "type": "string", "maxLength": 160 },
+        "class_name": { "type": "string", "maxLength": 40 },
+        "province": { "type": "string", "maxLength": 80 },
+        "bio": { "type": "string", "maxLength": 600 },
+        "achievements": { "type": "string", "maxLength": 300 },
+        "zalo_phone": { "type": "string", "maxLength": 30 },
+        "zoom_link": { "type": "string", "maxLength": 300 },
+        "proof_image_url": { "type": "string", "maxLength": 500 },
+        "approval_status": { "type": "string", "enum": ["approved", "pending", "rejected"] },
+        "rating_avg": { "type": "number" },
+        "sessions_completed": { "type": "integer" }
+      },
+      "required": ["id", "user_id", "zalo_phone", "zoom_link", "proof_image_url", "approval_status", "rating_avg"]
+    },
+    "MentorTopic": {
+      "title": "MentorTopic",
+      "description": "Join mapping linking a mentor to a lesson topic they teach.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mentor_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "topic_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "mentor_id", "topic_id"]
+    },
+    "MentorAvailability": {
+      "title": "MentorAvailability",
+      "description": "60-minute availability time slot for a mentor.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mentor_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "session_date": { "type": "string", "maxLength": 32 },
+        "day_label": { "type": "string", "maxLength": 20 },
+        "start_time": { "type": "string", "maxLength": 10 },
+        "end_time": { "type": "string", "maxLength": 10 },
+        "is_available": { "type": "boolean" },
+        "is_booked": { "type": "boolean" },
+        "held_until": { "type": "string", "maxLength": 40 },
+        "held_by_booking_id": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "mentor_id", "session_date", "start_time", "end_time", "is_available", "is_booked"]
+    },
+    "TutoringBooking": {
+      "title": "TutoringBooking",
+      "description": "1-on-1 Zoom lesson booking with transparent 30k/10k reconciliation, Zalo status, and gratitude note.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "topic_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mentor_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mentor_user_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mentee_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mentee_name": { "type": "string", "maxLength": 120 },
+        "mentee_class": { "type": "string", "maxLength": 40 },
+        "mentee_school": { "type": "string", "maxLength": 160 },
+        "mentee_province": { "type": "string", "maxLength": 80 },
+        "slot_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slot_label": { "type": "string", "maxLength": 80 },
+        "payment_type": { "type": "string", "enum": ["qr_single", "package"] },
+        "voucher_code": { "type": "string", "maxLength": 40 },
+        "total_price": { "type": "integer" },
+        "mentor_payout": { "type": "integer" },
+        "web_fee": { "type": "integer" },
+        "zalo_notified_at": { "type": "string", "maxLength": 64 },
+        "confirm_token": { "type": "string", "maxLength": 128 },
+        "status": {
+          "type": "string",
+          "enum": ["pending_payment", "pending_admin_qr", "waiting_mentor", "confirmed", "rejected", "completed"]
+        },
+        "thank_you_note": { "type": "string", "maxLength": 600 },
+        "thank_you_created_at": { "type": "string", "maxLength": 40 },
+        "hold_expires_at": { "type": "string", "maxLength": 40 },
+        "credit_refunded": { "type": "boolean" },
+        "refund_notice": { "type": "string", "maxLength": 300 },
+        "created_at": { "type": "string", "maxLength": 40 }
+      },
+      "required": [
+        "id",
+        "topic_id",
+        "mentor_id",
+        "mentee_id",
+        "slot_id",
+        "payment_type",
+        "voucher_code",
+        "total_price",
+        "mentor_payout",
+        "web_fee",
+        "zalo_notified_at",
+        "confirm_token",
+        "status",
+        "thank_you_note"
+      ]
+    },
+    "PackageOrder": {
+      "title": "PackageOrder",
+      "description": "Prepaid multi-session package purchase awaiting or confirmed via VietQR.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyer_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyer_name": { "type": "string", "maxLength": 120 },
+        "buyer_phone": { "type": "string", "maxLength": 30 },
+        "package_id": { "type": "string", "maxLength": 64 },
+        "package_name": { "type": "string", "maxLength": 120 },
+        "credits_count": { "type": "integer" },
+        "amount_paid": { "type": "integer" },
+        "payment_code": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["pending_qr", "confirmed"] },
+        "created_at": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "buyer_id", "package_name", "credits_count", "amount_paid", "payment_code", "status"]
+    },
+    "DailyQuiz": {
+      "title": "DailyQuiz",
+      "description": "Daily 21:00 3-question 60-second challenge per high-school grade level.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "quiz_date": { "type": "string", "maxLength": 32 },
+        "grade_level": { "type": "integer", "enum": [10, 11, 12] },
+        "questions": { "type": "array", "description": "Exactly 3 quiz questions" }
+      },
+      "required": ["id", "quiz_date", "grade_level", "questions"]
+    },
+    "UserStudyStats": {
+      "title": "UserStudyStats",
+      "description": "Gamified study corner stats: streak, study coins, Pomodoro minutes, and voucher.",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "school_name": { "type": "string", "maxLength": 160 },
+        "province": { "type": "string", "maxLength": 80 },
+        "current_streak": { "type": "integer" },
+        "longest_streak": { "type": "integer" },
+        "study_coins": { "type": "integer" },
+        "pomodoro_minutes": { "type": "integer" },
+        "last_quiz_date": { "type": "string", "maxLength": 32 },
+        "active_voucher_code": { "type": "string", "maxLength": 40 },
+        "voucher_used": { "type": "boolean" },
+        "quiz_to_booking_clicks": { "type": "integer" }
+      },
+      "required": [
+        "user_id",
+        "school_name",
+        "province",
+        "current_streak",
+        "longest_streak",
+        "study_coins",
+        "pomodoro_minutes",
+        "last_quiz_date",
+        "active_voucher_code"
+      ]
+    },
+    "StudyGoalFeedItem": {
+      "title": "StudyGoalFeedItem",
+      "description": "Anonymized live PeerChill study goal ticker item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "user_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "display_label": { "type": "string", "maxLength": 120 },
+        "goal_preset": { "type": "string", "maxLength": 240 },
+        "created_at": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "user_id", "display_label", "goal_preset", "created_at"]
+    },
+    "SiteSetting": {
+      "title": "SiteSetting",
+      "description": "CMS configuration section document controlling homepage copy, pricing, packages, audio, and Zalo template.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "section_key": { "type": "string", "maxLength": 64 },
+        "content_data": { "type": "object" },
+        "updated_by": { "type": "string", "maxLength": 180 },
+        "updated_at": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "section_key", "content_data", "updated_by", "updated_at"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user account records with PII (email, phone) and package credits balance."
+    },
+    "/topics/{topicId}": {
+      "schema": { "$ref": "#/entities/Topic" },
+      "description": "Public high-school curriculum topics."
+    },
+    "/mentor_profiles/{mentorId}": {
+      "schema": { "$ref": "#/entities/MentorProfile" },
+      "description": "Peer mentor profiles with approval status, Zalo phone, and Zoom room link."
+    },
+    "/mentor_topics/{mappingId}": {
+      "schema": { "$ref": "#/entities/MentorTopic" },
+      "description": "Many-to-many join records linking approved mentors to topics."
+    },
+    "/mentor_availability/{slotId}": {
+      "schema": { "$ref": "#/entities/MentorAvailability" },
+      "description": "60-minute weekly time slots offered by mentors."
+    },
+    "/tutoring_bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/TutoringBooking" },
+      "description": "1-on-1 lesson bookings, 30k/10k reconciliation, Zalo status, and gratitude notes."
+    },
+    "/package_orders/{orderId}": {
+      "schema": { "$ref": "#/entities/PackageOrder" },
+      "description": "Prepaid package QR orders awaiting Admin confirmation."
+    },
+    "/daily_quizzes/{quizId}": {
+      "schema": { "$ref": "#/entities/DailyQuiz" },
+      "description": "Daily 21:00 3-question mini-quizzes per grade level."
+    },
+    "/user_study_stats/{userId}": {
+      "schema": { "$ref": "#/entities/UserStudyStats" },
+      "description": "Per-user Study Corner coins, streak, Pomodoro minutes, and voucher."
+    },
+    "/study_goals_feed/{goalId}": {
+      "schema": { "$ref": "#/entities/StudyGoalFeedItem" },
+      "description": "Anonymized live study goal ticker feed for PeerChill."
+    },
+    "/site_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSetting" },
+      "description": "Admin-managed CMS sections rendered across the entire app."
+    }
+  }
+}

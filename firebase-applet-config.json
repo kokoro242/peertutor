@@ -1,0 +1,12 @@
+{
+  "projectId": "peertutor-mvp",
+  "appId": "1:895583283630:web:1281226bf20302db8b003f",
+  "apiKey": "AIzaSyCwwjl-6lYrJ3r_d-HZfkN0qVyssSZRkdc",
+  "authDomain": "peertutor-mvp.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-peertutor-0a7ae97a-cd17-4430-8f2d-95ab9158c39a",
+  "storageBucket": "peertutor-mvp.firebasestorage.app",
+  "messagingSenderId": "895583283630",
+  "measurementId": "",
+  "oAuthClientId": "895583283630-2nrhmfju4ia4io2r440fpkhie4mm8vch.apps.googleusercontent.com",
+  "recaptchaSiteKey": ""
+}

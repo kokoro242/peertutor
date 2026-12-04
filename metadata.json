@@ -1,0 +1,6 @@
+{
+  "name": "PeerTutor",
+  "description": "Nền tảng gia sư đồng trang lứa theo từng bài học 40.000đ/60 phút qua Zoom & Góc Tự Học 60 Giây miễn phí cho học sinh THPT.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

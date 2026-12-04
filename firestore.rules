@@ -1,0 +1,588 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Core Primitives
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'hanh.nth.nd@gmail.com' ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.account_type == 'admin')
+      );
+    }
+
+    function ownsMentorProfile(mentorId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/mentor_profiles/$(mentorId)) &&
+        get(/databases/$(database)/documents/mentor_profiles/$(mentorId)).data.user_id == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints (Anti-Update-Gap)
+    // -------------------------------------------------------------------------
+    function isValidUser(data, userId) {
+      return data.keys().hasAll([
+        'id', 'full_name', 'email', 'account_type', 'school_name',
+        'class_name', 'phone', 'is_mentor', 'package_credits'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'full_name', 'email', 'account_type', 'school_name',
+        'class_name', 'province', 'phone', 'is_mentor', 'package_credits',
+        'last_refunded_booking_id'
+      ]) &&
+      data.id == userId &&
+      isValidId(data.id) &&
+      data.full_name is string && data.full_name.size() >= 1 && data.full_name.size() <= 120 &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 180 &&
+      data.account_type in ['student', 'parent', 'admin'] &&
+      data.school_name is string && data.school_name.size() <= 160 &&
+      data.class_name is string && data.class_name.size() <= 40 &&
+      (!('province' in data) || (data.province is string && data.province.size() <= 80)) &&
+      data.phone is string && data.phone.size() <= 30 &&
+      data.is_mentor is bool &&
+      data.package_credits is int && data.package_credits >= 0 && data.package_credits <= 500 &&
+      (!('last_refunded_booking_id' in data) || isValidId(data.last_refunded_booking_id));
+    }
+
+    function isValidTopic(data, topicId) {
+      return data.keys().hasAll(['id', 'subject', 'grade_level', 'topic_name', 'description']) &&
+      data.keys().hasOnly(['id', 'subject', 'grade_level', 'topic_name', 'description']) &&
+      data.id == topicId &&
+      isValidId(data.id) &&
+      data.subject in ['Toán', 'Lý', 'Hóa', 'Tiếng Anh', 'Ngữ văn'] &&
+      data.grade_level in [10, 11, 12] &&
+      data.topic_name is string && data.topic_name.size() >= 2 && data.topic_name.size() <= 180 &&
+      data.description is string && data.description.size() <= 500;
+    }
+
+    function isValidMentorProfile(data, mentorId) {
+      return data.keys().hasAll([
+        'id', 'user_id', 'zalo_phone', 'zoom_link', 'proof_image_url',
+        'approval_status', 'rating_avg'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'user_id', 'full_name', 'school_name', 'class_name', 'province',
+        'bio', 'achievements', 'zalo_phone', 'zoom_link', 'proof_image_url',
+        'approval_status', 'rating_avg', 'sessions_completed'
+      ]) &&
+      data.id == mentorId &&
+      isValidId(data.id) &&
+      isValidId(data.user_id) &&
+      (!('full_name' in data) || (data.full_name is string && data.full_name.size() <= 120)) &&
+      (!('school_name' in data) || (data.school_name is string && data.school_name.size() <= 160)) &&
+      (!('class_name' in data) || (data.class_name is string && data.class_name.size() <= 40)) &&
+      (!('province' in data) || (data.province is string && data.province.size() <= 80)) &&
+      (!('bio' in data) || (data.bio is string && data.bio.size() <= 600)) &&
+      (!('achievements' in data) || (data.achievements is string && data.achievements.size() <= 300)) &&
+      data.zalo_phone is string && data.zalo_phone.size() <= 30 &&
+      data.zoom_link is string && data.zoom_link.size() <= 300 &&
+      data.proof_image_url is string && data.proof_image_url.size() <= 500 &&
+      data.approval_status in ['approved', 'pending', 'rejected'] &&
+      (data.rating_avg is number || data.rating_avg is int) && data.rating_avg >= 0 && data.rating_avg <= 5 &&
+      (!('sessions_completed' in data) || (data.sessions_completed is int && data.sessions_completed >= 0 && data.sessions_completed <= 10000));
+    }
+
+    function isValidMentorTopic(data, mappingId) {
+      return data.keys().hasAll(['id', 'mentor_id', 'topic_id']) &&
+      data.keys().hasOnly(['id', 'mentor_id', 'topic_id']) &&
+      data.id == mappingId &&
+      isValidId(data.id) &&
+      isValidId(data.mentor_id) &&
+      isValidId(data.topic_id);
+    }
+
+    function isValidMentorAvailability(data, slotId) {
+      return data.keys().hasAll([
+        'id', 'mentor_id', 'session_date', 'start_time', 'end_time',
+        'is_available', 'is_booked'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'mentor_id', 'session_date', 'day_label', 'start_time',
+        'end_time', 'is_available', 'is_booked', 'held_until', 'held_by_booking_id'
+      ]) &&
+      data.id == slotId &&
+      isValidId(data.id) &&
+      isValidId(data.mentor_id) &&
+      data.session_date is string && data.session_date.size() >= 1 && data.session_date.size() <= 32 &&
+      (!('day_label' in data) || (data.day_label is string && data.day_label.size() <= 20)) &&
+      data.start_time is string && data.start_time.size() >= 1 && data.start_time.size() <= 10 &&
+      data.end_time is string && data.end_time.size() >= 1 && data.end_time.size() <= 10 &&
+      data.is_available is bool &&
+      data.is_booked is bool &&
+      (!('held_until' in data) || (data.held_until is string && data.held_until.size() <= 40)) &&
+      (!('held_by_booking_id' in data) || (data.held_by_booking_id is string && data.held_by_booking_id.size() <= 128));
+    }
+
+    function isValidTutoringBooking(data, bookingId) {
+      return data.keys().hasAll([
+        'id', 'topic_id', 'mentor_id', 'mentee_id', 'slot_id',
+        'payment_type', 'voucher_code', 'total_price', 'mentor_payout',
+        'web_fee', 'zalo_notified_at', 'confirm_token', 'status', 'thank_you_note'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'topic_id', 'mentor_id', 'mentor_user_id', 'mentee_id',
+        'mentee_name', 'mentee_class', 'mentee_school', 'mentee_province',
+        'slot_id', 'slot_label', 'payment_type', 'voucher_code', 'total_price',
+        'mentor_payout', 'web_fee', 'zalo_notified_at', 'confirm_token',
+        'status', 'thank_you_note', 'thank_you_created_at', 'hold_expires_at',
+        'credit_refunded', 'refund_notice', 'created_at'
+      ]) &&
+      data.id == bookingId &&
+      isValidId(data.id) &&
+      isValidId(data.topic_id) &&
+      isValidId(data.mentor_id) &&
+      (!('mentor_user_id' in data) || isValidId(data.mentor_user_id)) &&
+      isValidId(data.mentee_id) &&
+      (!('mentee_name' in data) || (data.mentee_name is string && data.mentee_name.size() <= 120)) &&
+      (!('mentee_class' in data) || (data.mentee_class is string && data.mentee_class.size() <= 40)) &&
+      (!('mentee_school' in data) || (data.mentee_school is string && data.mentee_school.size() <= 160)) &&
+      (!('mentee_province' in data) || (data.mentee_province is string && data.mentee_province.size() <= 80)) &&
+      isValidId(data.slot_id) &&
+      (!('slot_label' in data) || (data.slot_label is string && data.slot_label.size() <= 80)) &&
+      data.payment_type in ['qr_single', 'package'] &&
+      data.voucher_code is string && data.voucher_code.size() <= 40 &&
+      data.total_price is int && data.total_price >= 0 && data.total_price <= 1000000 &&
+      data.mentor_payout is int && data.mentor_payout >= 0 && data.mentor_payout <= 1000000 &&
+      data.web_fee is int && data.web_fee >= 0 && data.web_fee <= 1000000 &&
+      data.zalo_notified_at is string && data.zalo_notified_at.size() <= 64 &&
+      data.confirm_token is string && data.confirm_token.size() >= 1 && data.confirm_token.size() <= 128 &&
+      data.status in ['pending_payment', 'pending_admin_qr', 'waiting_mentor', 'confirmed', 'rejected', 'completed'] &&
+      data.thank_you_note is string && data.thank_you_note.size() <= 600 &&
+      (!('thank_you_created_at' in data) || (data.thank_you_created_at is string && data.thank_you_created_at.size() <= 40)) &&
+      (!('hold_expires_at' in data) || (data.hold_expires_at is string && data.hold_expires_at.size() <= 40)) &&
+      (!('credit_refunded' in data) || data.credit_refunded is bool) &&
+      (!('refund_notice' in data) || (data.refund_notice is string && data.refund_notice.size() <= 300)) &&
+      (!('created_at' in data) || (data.created_at is string && data.created_at.size() <= 40));
+    }
+
+    function isValidPackageOrder(data, orderId) {
+      return data.keys().hasAll([
+        'id', 'buyer_id', 'package_name', 'credits_count',
+        'amount_paid', 'payment_code', 'status'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'buyer_id', 'buyer_name', 'buyer_phone', 'package_id',
+        'package_name', 'credits_count', 'amount_paid', 'payment_code',
+        'status', 'created_at'
+      ]) &&
+      data.id == orderId &&
+      isValidId(data.id) &&
+      isValidId(data.buyer_id) &&
+      (!('buyer_name' in data) || (data.buyer_name is string && data.buyer_name.size() <= 120)) &&
+      (!('buyer_phone' in data) || (data.buyer_phone is string && data.buyer_phone.size() <= 30)) &&
+      (!('package_id' in data) || (data.package_id is string && data.package_id.size() <= 64)) &&
+      data.package_name is string && data.package_name.size() >= 2 && data.package_name.size() <= 120 &&
+      data.credits_count is int && data.credits_count >= 1 && data.credits_count <= 100 &&
+      data.amount_paid is int && data.amount_paid >= 0 && data.amount_paid <= 10000000 &&
+      data.payment_code is string && data.payment_code.size() >= 2 && data.payment_code.size() <= 64 &&
+      data.status in ['pending_qr', 'confirmed'] &&
+      (!('created_at' in data) || (data.created_at is string && data.created_at.size() <= 40));
+    }
+
+    function isValidDailyQuiz(data, quizId) {
+      return data.keys().hasAll(['id', 'quiz_date', 'grade_level', 'questions']) &&
+      data.keys().hasOnly(['id', 'quiz_date', 'grade_level', 'questions']) &&
+      data.id == quizId &&
+      isValidId(data.id) &&
+      data.quiz_date is string && data.quiz_date.size() >= 4 && data.quiz_date.size() <= 32 &&
+      data.grade_level in [10, 11, 12] &&
+      data.questions is list && data.questions.size() == 3 &&
+      data.questions[0] is map;
+    }
+
+    function isValidUserStudyStats(data, userId) {
+      return data.keys().hasAll([
+        'user_id', 'school_name', 'province', 'current_streak', 'longest_streak',
+        'study_coins', 'pomodoro_minutes', 'last_quiz_date', 'active_voucher_code'
+      ]) &&
+      data.keys().hasOnly([
+        'user_id', 'school_name', 'province', 'current_streak', 'longest_streak',
+        'study_coins', 'pomodoro_minutes', 'last_quiz_date', 'active_voucher_code',
+        'voucher_used', 'quiz_to_booking_clicks'
+      ]) &&
+      data.user_id == userId &&
+      isValidId(data.user_id) &&
+      data.school_name is string && data.school_name.size() <= 160 &&
+      data.province is string && data.province.size() <= 80 &&
+      data.current_streak is int && data.current_streak >= 0 && data.current_streak <= 10000 &&
+      data.longest_streak is int && data.longest_streak >= 0 && data.longest_streak <= 10000 &&
+      data.study_coins is int && data.study_coins >= 0 && data.study_coins <= 100000 &&
+      data.pomodoro_minutes is int && data.pomodoro_minutes >= 0 && data.pomodoro_minutes <= 500000 &&
+      data.last_quiz_date is string && data.last_quiz_date.size() <= 32 &&
+      data.active_voucher_code is string && data.active_voucher_code.size() <= 40 &&
+      (!('voucher_used' in data) || data.voucher_used is bool) &&
+      (!('quiz_to_booking_clicks' in data) || (data.quiz_to_booking_clicks is int && data.quiz_to_booking_clicks >= 0));
+    }
+
+    function isValidStudyGoal(data, goalId) {
+      return data.keys().hasAll(['id', 'user_id', 'display_label', 'goal_preset', 'created_at']) &&
+      data.keys().hasOnly(['id', 'user_id', 'display_label', 'goal_preset', 'created_at']) &&
+      data.id == goalId &&
+      isValidId(data.id) &&
+      isValidId(data.user_id) &&
+      data.display_label is string && data.display_label.size() >= 1 && data.display_label.size() <= 120 &&
+      data.goal_preset is string && data.goal_preset.size() >= 1 && data.goal_preset.size() <= 240 &&
+      data.created_at is string && data.created_at.size() >= 1 && data.created_at.size() <= 40;
+    }
+
+    function isValidSiteSetting(data, settingId) {
+      return data.keys().hasAll(['id', 'section_key', 'content_data', 'updated_by', 'updated_at']) &&
+      data.keys().hasOnly(['id', 'section_key', 'content_data', 'updated_by', 'updated_at']) &&
+      data.id == settingId &&
+      isValidId(data.id) &&
+      data.section_key is string && data.section_key.size() >= 1 && data.section_key.size() <= 64 &&
+      data.content_data is map &&
+      data.updated_by is string && data.updated_by.size() <= 180 &&
+      data.updated_at is string && data.updated_at.size() <= 40;
+    }
+
+    // -------------------------------------------------------------------------
+    // 1. users (PII isolated to owner or Admin)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (existing().id == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUser(incoming(), userId) && (
+          isAdmin() ||
+          (isOwner(userId) && incoming().account_type in ['student', 'parent'] && incoming().package_credits == 0)
+        );
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUser(incoming(), userId) &&
+        incoming().id == existing().id && (
+          isAdmin() ||
+          // Action 1: Owner updates non-privileged profile fields
+          (isOwner(userId) &&
+            incoming().account_type == existing().account_type &&
+            incoming().package_credits == existing().package_credits &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['full_name', 'school_name', 'class_name', 'province', 'phone', 'is_mentor'])) ||
+          // Action 2: Owner spends 1 package credit for booking payment
+          (isOwner(userId) &&
+            incoming().account_type == existing().account_type &&
+            incoming().package_credits == existing().package_credits - 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['package_credits'])) ||
+          // Action 3: Owner atomically claims +1 credit refund for a rejected package booking
+          (isOwner(userId) &&
+            incoming().account_type == existing().account_type &&
+            incoming().package_credits == existing().package_credits + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['package_credits', 'last_refunded_booking_id']) &&
+            isValidId(incoming().last_refunded_booking_id) &&
+            exists(/databases/$(database)/documents/tutoring_bookings/$(incoming().last_refunded_booking_id)) &&
+            get(/databases/$(database)/documents/tutoring_bookings/$(incoming().last_refunded_booking_id)).data.mentee_id == request.auth.uid &&
+            get(/databases/$(database)/documents/tutoring_bookings/$(incoming().last_refunded_booking_id)).data.payment_type == 'package' &&
+            get(/databases/$(database)/documents/tutoring_bookings/$(incoming().last_refunded_booking_id)).data.status == 'rejected' &&
+            get(/databases/$(database)/documents/tutoring_bookings/$(incoming().last_refunded_booking_id)).data.credit_refunded == false &&
+            getAfter(/databases/$(database)/documents/tutoring_bookings/$(incoming().last_refunded_booking_id)).data.credit_refunded == true)
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. topics (Public catalog, Admin write)
+    // -------------------------------------------------------------------------
+    match /topics/{topicId} {
+      allow get: if isValidId(topicId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(topicId) && isValidTopic(incoming(), topicId);
+      allow update: if isAdmin() && isValidId(topicId) && isValidTopic(incoming(), topicId) && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(topicId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. mentor_profiles (Approved mentors visible; owner & Admin manage)
+    // -------------------------------------------------------------------------
+    match /mentor_profiles/{mentorId} {
+      allow get: if isValidId(mentorId) && (
+        existing().approval_status == 'approved' ||
+        isAdmin() ||
+        (isSignedIn() && existing().user_id == request.auth.uid)
+      );
+      allow list: if existing().approval_status == 'approved' ||
+        isAdmin() ||
+        (isSignedIn() && existing().user_id == request.auth.uid);
+      allow create: if isVerifiedUser() &&
+        isValidId(mentorId) &&
+        isValidMentorProfile(incoming(), mentorId) && (
+          isAdmin() ||
+          (incoming().user_id == request.auth.uid && incoming().approval_status == 'pending' && incoming().rating_avg == 5)
+        );
+      allow update: if isVerifiedUser() &&
+        isValidId(mentorId) &&
+        isValidMentorProfile(incoming(), mentorId) &&
+        incoming().id == existing().id &&
+        incoming().user_id == existing().user_id && (
+          isAdmin() ||
+          (existing().user_id == request.auth.uid &&
+            incoming().approval_status == existing().approval_status &&
+            incoming().rating_avg == existing().rating_avg &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'full_name', 'school_name', 'class_name', 'province',
+              'bio', 'achievements', 'zalo_phone', 'zoom_link', 'proof_image_url'
+            ]))
+        );
+      allow delete: if isAdmin() && isValidId(mentorId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. mentor_topics (Join collection)
+    // -------------------------------------------------------------------------
+    match /mentor_topics/{mappingId} {
+      allow get: if isValidId(mappingId);
+      allow list: if true;
+      allow create: if isVerifiedUser() &&
+        isValidId(mappingId) &&
+        isValidMentorTopic(incoming(), mappingId) &&
+        exists(/databases/$(database)/documents/topics/$(incoming().topic_id)) &&
+        exists(/databases/$(database)/documents/mentor_profiles/$(incoming().mentor_id)) && (
+          isAdmin() || ownsMentorProfile(incoming().mentor_id)
+        );
+      allow update: if isAdmin() && isValidId(mappingId) && isValidMentorTopic(incoming(), mappingId);
+      allow delete: if isVerifiedUser() && isValidId(mappingId) && (
+        isAdmin() || ownsMentorProfile(existing().mentor_id)
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. mentor_availability (Time slots with 15-minute temporary lock)
+    // -------------------------------------------------------------------------
+    match /mentor_availability/{slotId} {
+      allow get: if isValidId(slotId);
+      allow list: if true;
+      allow create: if isVerifiedUser() &&
+        isValidId(slotId) &&
+        isValidMentorAvailability(incoming(), slotId) &&
+        exists(/databases/$(database)/documents/mentor_profiles/$(incoming().mentor_id)) && (
+          isAdmin() || ownsMentorProfile(incoming().mentor_id)
+        );
+      allow update: if isVerifiedUser() &&
+        isValidId(slotId) &&
+        isValidMentorAvailability(incoming(), slotId) &&
+        incoming().id == existing().id &&
+        incoming().mentor_id == existing().mentor_id && (
+          isAdmin() ||
+          // Action 1: Mentor owner toggles availability/time on unbooked slot
+          (ownsMentorProfile(existing().mentor_id) &&
+            existing().is_booked == false &&
+            incoming().is_booked == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['is_available', 'session_date', 'day_label', 'start_time', 'end_time'])) ||
+          // Action 2: Verified student places or extends temporary hold on open unbooked slot for their own booking
+          (existing().is_available == true &&
+            existing().is_booked == false &&
+            incoming().is_booked == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['held_until', 'held_by_booking_id']) &&
+            isValidId(incoming().held_by_booking_id) &&
+            existsAfter(/databases/$(database)/documents/tutoring_bookings/$(incoming().held_by_booking_id)) &&
+            getAfter(/databases/$(database)/documents/tutoring_bookings/$(incoming().held_by_booking_id)).data.mentee_id == request.auth.uid) ||
+          // Action 3: Mentor owner confirms booking -> marks slot permanently booked
+          (ownsMentorProfile(existing().mentor_id) &&
+            existing().is_booked == false &&
+            incoming().is_booked == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['is_booked', 'held_until', 'held_by_booking_id'])) ||
+          // Action 4: Mentor owner releases slot upon rejecting booking
+          (ownsMentorProfile(existing().mentor_id) &&
+            incoming().is_booked == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['is_booked', 'held_until', 'held_by_booking_id']))
+        );
+      allow delete: if isVerifiedUser() && isValidId(slotId) && (
+        isAdmin() || (ownsMentorProfile(existing().mentor_id) && existing().is_booked == false)
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. tutoring_bookings (Action-based updates + Terminal State Locking)
+    // -------------------------------------------------------------------------
+    match /tutoring_bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && (
+        isAdmin() ||
+        existing().status == 'completed' ||
+        (isSignedIn() && (existing().mentee_id == request.auth.uid || existing().mentor_user_id == request.auth.uid))
+      );
+      allow list: if isAdmin() ||
+        existing().status == 'completed' ||
+        (isSignedIn() && (existing().mentee_id == request.auth.uid || existing().mentor_user_id == request.auth.uid));
+      allow create: if isVerifiedUser() &&
+        isValidId(bookingId) &&
+        isValidTutoringBooking(incoming(), bookingId) &&
+        exists(/databases/$(database)/documents/topics/$(incoming().topic_id)) &&
+        exists(/databases/$(database)/documents/mentor_profiles/$(incoming().mentor_id)) &&
+        exists(/databases/$(database)/documents/mentor_availability/$(incoming().slot_id)) && (
+          isAdmin() ||
+          (incoming().mentee_id == request.auth.uid && incoming().status == 'pending_payment')
+        );
+      allow update: if isVerifiedUser() &&
+        isValidId(bookingId) &&
+        isValidTutoringBooking(incoming(), bookingId) &&
+        incoming().id == existing().id &&
+        incoming().topic_id == existing().topic_id &&
+        incoming().mentor_id == existing().mentor_id &&
+        incoming().mentee_id == existing().mentee_id &&
+        incoming().slot_id == existing().slot_id &&
+        incoming().confirm_token == existing().confirm_token && (
+          isAdmin() ||
+          // Action 1: Mentee applies or removes voucher while pending payment
+          (existing().mentee_id == request.auth.uid &&
+            existing().status == 'pending_payment' &&
+            incoming().status == 'pending_payment' &&
+            incoming().mentor_payout == existing().mentor_payout &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['voucher_code', 'total_price', 'web_fee'])) ||
+          // Action 2: Mentee confirms QR or package payment -> waiting_mentor
+          (existing().mentee_id == request.auth.uid &&
+            existing().status == 'pending_payment' &&
+            incoming().status == 'waiting_mentor' &&
+            incoming().mentor_payout == existing().mentor_payout &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['payment_type', 'voucher_code', 'total_price', 'web_fee', 'status', 'zalo_notified_at'])) ||
+          // Action 3a: Assigned Mentor accepts -> confirmed
+          (existing().mentor_user_id == request.auth.uid &&
+            existing().status == 'waiting_mentor' &&
+            incoming().status == 'confirmed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status'])) ||
+          // Action 3b: Assigned Mentor rejects -> rejected with refund notice
+          (existing().mentor_user_id == request.auth.uid &&
+            existing().status == 'waiting_mentor' &&
+            incoming().status == 'rejected' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'credit_refunded', 'refund_notice'])) ||
+          // Action 4: Assigned Mentor marks confirmed session as completed
+          (existing().mentor_user_id == request.auth.uid &&
+            existing().status == 'confirmed' &&
+            incoming().status == 'completed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status'])) ||
+          // Action 5: Mentee submits one-time thank-you note after confirmed or completed session
+          (existing().mentee_id == request.auth.uid &&
+            (existing().status == 'confirmed' || (existing().status == 'completed' && existing().thank_you_note == '')) &&
+            incoming().status == 'completed' &&
+            incoming().thank_you_note.size() > 0 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'thank_you_note', 'thank_you_created_at'])) ||
+          // Action 6: Mentee atomically marks package refund claimed on rejected package booking
+          (existing().mentee_id == request.auth.uid &&
+            existing().status == 'rejected' &&
+            existing().payment_type == 'package' &&
+            existing().credit_refunded == false &&
+            incoming().credit_refunded == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['credit_refunded']))
+        );
+      allow delete: if isAdmin() && isValidId(bookingId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. package_orders (PII isolated to buyer or Admin)
+    // -------------------------------------------------------------------------
+    match /package_orders/{orderId} {
+      allow get: if isValidId(orderId) && (
+        isAdmin() || (isSignedIn() && existing().buyer_id == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || existing().buyer_id == request.auth.uid
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(orderId) &&
+        isValidPackageOrder(incoming(), orderId) && (
+          isAdmin() ||
+          (incoming().buyer_id == request.auth.uid && incoming().status == 'pending_qr')
+        );
+      allow update: if isAdmin() &&
+        isValidId(orderId) &&
+        isValidPackageOrder(incoming(), orderId) &&
+        incoming().id == existing().id &&
+        incoming().buyer_id == existing().buyer_id;
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. daily_quizzes (Public read, Admin write)
+    // -------------------------------------------------------------------------
+    match /daily_quizzes/{quizId} {
+      allow get: if isValidId(quizId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(quizId) && isValidDailyQuiz(incoming(), quizId);
+      allow update: if isAdmin() && isValidId(quizId) && isValidDailyQuiz(incoming(), quizId) && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(quizId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. user_study_stats (Private voucher & coins, owner or Admin)
+    // -------------------------------------------------------------------------
+    match /user_study_stats/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (existing().user_id == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserStudyStats(incoming(), userId) && (
+          isAdmin() || isOwner(userId)
+        );
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserStudyStats(incoming(), userId) &&
+        incoming().user_id == existing().user_id && (
+          isAdmin() ||
+          (isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'school_name', 'province', 'current_streak', 'longest_streak',
+              'study_coins', 'pomodoro_minutes', 'last_quiz_date',
+              'active_voucher_code', 'voucher_used', 'quiz_to_booking_clicks'
+            ]))
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. study_goals_feed (Anonymized public ticker)
+    // -------------------------------------------------------------------------
+    match /study_goals_feed/{goalId} {
+      allow get: if isValidId(goalId);
+      allow list: if true;
+      allow create: if isVerifiedUser() &&
+        isValidId(goalId) &&
+        isValidStudyGoal(incoming(), goalId) && (
+          isAdmin() || incoming().user_id == request.auth.uid
+        );
+      allow update: if isAdmin() && isValidId(goalId) && isValidStudyGoal(incoming(), goalId);
+      allow delete: if isVerifiedUser() && isValidId(goalId) && (
+        isAdmin() || existing().user_id == request.auth.uid
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // 11. site_settings (Public CMS config, Admin write)
+    // -------------------------------------------------------------------------
+    match /site_settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(settingId) && isValidSiteSetting(incoming(), settingId);
+      allow update: if isAdmin() && isValidId(settingId) && isValidSiteSetting(incoming(), settingId) && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+  }
+}
